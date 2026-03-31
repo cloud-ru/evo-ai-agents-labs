@@ -8,8 +8,8 @@ authors = [
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
 dependencies = [
-    "smolagents>=0.1.0,<1.0.0",
-    "a2a-sdk>=0.3.4,<0.4.0",
+    "smolagents>=1.0.0",
+    "a2a-sdk[http-server]>=0.3.4,<0.4.0",
     "litellm>=1.76.3,<2.0.0",
     "openinference-instrumentation-smolagents>=0.1.0,<0.2.0",
     "arize-phoenix-otel>=0.13.0,<0.14.0",
