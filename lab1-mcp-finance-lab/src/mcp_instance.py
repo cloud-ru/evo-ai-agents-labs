@@ -3,4 +3,4 @@
 from fastmcp import FastMCP
 
 # Создаем единый экземпляр FastMCP
-mcp = FastMCP("Finance Schedules")
+mcp = FastMCP("mcp-finance")

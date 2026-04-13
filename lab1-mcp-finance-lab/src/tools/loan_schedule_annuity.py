@@ -21,7 +21,16 @@ tracer = trace.get_tracer(__name__)
 Инструмент строит таблицу платежей по аннуитетной схеме. Для каждого месяца возвращаются:
 - payment: платёж, interest: проценты, principal_component: тело, remaining_principal: остаток,
   cumulative_interest / cumulative_principal: накопленные суммы.
-"""
+
+Пример вызова: {"principal": 1000000, "annual_rate_percent": 12, "months": 24}
+""",
+    annotations={
+        "title": "График аннуитетного кредита",
+        "readOnlyHint": True,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+    tags={"credit", "loan", "annuity", "schedule"},
 )
 async def loan_schedule_annuity(
     principal: float = Field(

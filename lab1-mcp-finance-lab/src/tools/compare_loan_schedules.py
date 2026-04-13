@@ -23,7 +23,7 @@ def format_comparison_result(result: dict) -> str:
     
     formatted = "## Сравнение типов кредитов\n\n"
     
-    formatted += f"**Параметры кредита:**\n"
+    formatted += "**Параметры кредита:**\n"
     formatted += f"- Сумма: {comparison.get('principal', 0):.2f} руб.\n"
     formatted += f"- Ставка: {comparison.get('annual_rate_percent', 0):.2f}% годовых\n"
     formatted += f"- Срок: {int(comparison.get('months', 0))} месяцев\n\n"
@@ -73,12 +73,21 @@ def format_comparison_result(result: dict) -> str:
 - Переплату по процентам
 - Разницу в платежах
 - Преимущества каждого типа кредита
-"""
+
+Пример вызова: {"principal": 2000000, "annual_rate_percent": 11, "months": 120}
+""",
+    annotations={
+        "title": "Сравнить аннуитет и дифференцированный кредит",
+        "readOnlyHint": True,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+    tags={"credit", "loan", "compare"},
 )
 async def compare_loan_schedules(
     principal: float = Field(
         ...,
-        description="Сумма кредита (> 0, ≤ лимита)"
+        description="Сумма кредита (> 0, ≤ лимита)",
     ),
     annual_rate_percent: float = Field(
         ...,

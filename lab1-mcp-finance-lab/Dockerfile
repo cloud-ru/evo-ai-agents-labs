@@ -1,41 +1,33 @@
-# Используем официальный образ Python 3.13 slim для минимального размера
-FROM python:3.13-slim
+# Python 3.12 — совпадает с requires-python в pyproject.toml
+FROM python:3.12-slim-bookworm
 
-# Устанавливаем рабочую директорию
 WORKDIR /app
 
-# Устанавливаем системные зависимости и uv в одном слое для оптимизации
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir uv
 
-# Копируем файлы конфигурации uv сначала для лучшего кеширования Docker слоев
-COPY pyproject.toml ./
+# Метаданные и lock — слой кешируется при неизменных зависимостях
+COPY pyproject.toml uv.lock README.md ./
 
-# Создаем виртуальное окружение и устанавливаем зависимости
-# Используем тот же подход, что и локально
-RUN uv sync --no-editable
-
-# Копируем исходный код приложения
+# Исходники нужны до uv sync: hatch собирает wheel из packages = ["src"]
 COPY src/ ./src/
 
-# Создаем непривилегированного пользователя для безопасности
+RUN uv sync --frozen --no-editable --no-dev
+
 RUN useradd --create-home --shell /bin/bash --uid 1000 mcp && \
     chown -R mcp:mcp /app
 
-# Переключаемся на непривилегированного пользователя
 USER mcp
 
-# Открываем порт для MCP сервера (см. server.py → 8000)
 EXPOSE 8000
 
-# Устанавливаем переменные окружения для оптимальной работы Python
-ENV PYTHONPATH=/app \
+ENV PYTHONPATH=/app/src \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONHASHSEED=random \
     UV_SYSTEM_PYTHON=1
 
-# Команда запуска сервера - точно так же, как локально
 CMD ["uv", "run", "python", "src/server.py"]

@@ -20,7 +20,16 @@ tracer = trace.get_tracer(__name__)
 
 Рассчитывает рост инвестиций с учетом регулярных взносов и сложных процентов.
 Показывает помесячный график роста капитала, накопленные проценты и итоговую сумму.
-"""
+
+Пример вызова: {"initial_amount": 200000, "annual_rate_percent": 10, "months": 60, "monthly_contribution": 10000, "contribution_at_beginning": true}
+""",
+    annotations={
+        "title": "Калькулятор инвестиций",
+        "readOnlyHint": True,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+    tags={"investment", "calculator", "compound"},
 )
 async def investment_calculator_tool(
     initial_amount: float = Field(

@@ -21,7 +21,16 @@ tracer = trace.get_tracer(__name__)
 На выходе — помесячная таблица с полями:
 month, payment, interest, principal_component, remaining_principal,
 cumulative_interest, cumulative_principal.
-"""
+
+Пример вызова: {"principal": 500000, "annual_rate_percent": 14.5, "months": 36}
+""",
+    annotations={
+        "title": "График дифференцированного кредита",
+        "readOnlyHint": True,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+    tags={"credit", "loan", "differential", "schedule"},
 )
 async def loan_schedule_differential(
     principal: float = Field(

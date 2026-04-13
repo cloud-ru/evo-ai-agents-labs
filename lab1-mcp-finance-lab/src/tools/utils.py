@@ -87,7 +87,7 @@ def format_calculation_result(result: Dict[str, Any], tool_name: str) -> str:
                     formatted += f"Месяц {month}: Баланс {entry['ending_balance']:.2f} руб. "
                     formatted += f"(Взнос: {entry.get('contribution', 0):.2f} руб., Проценты: {entry.get('interest_earned', 0):.2f} руб.)\n"
         else:
-            formatted += f"\nПервые 3 месяца:\n"
+            formatted += "\nПервые 3 месяца:\n"
             for entry in schedule[:3]:
                 month = int(entry.get("month", 0))
                 if "payment" in entry:

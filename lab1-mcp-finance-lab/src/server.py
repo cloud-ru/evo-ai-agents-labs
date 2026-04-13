@@ -1,4 +1,4 @@
-"""MCP сервер для финансовых расчетов с HTTP транспортом."""
+"""MCP сервер для финансовых расчётов (кредиты, вклады, инвестиции) с HTTP транспортом."""
 
 # Standard library
 import os
@@ -9,151 +9,119 @@ from dotenv import load_dotenv, find_dotenv
 # Load environment variables
 load_dotenv(find_dotenv())
 
-from opentelemetry import trace
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter as OTLPHTTPSpanExporter
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
-OPENTELEMETRY_AVAILABLE = True
-
 # Constants
 PORT = int(os.getenv("PORT", "8000"))
 
 # Импортируем единый экземпляр FastMCP
 from mcp_instance import mcp
 
-# Используем глобальные настройки вместо deprecated mcp.settings
-import fastmcp
-fastmcp.settings.port = PORT
-fastmcp.settings.host = "0.0.0.0"
+# Middleware (до init_tracing, чтобы применялись ко всем запросам)
+try:
+    from fastmcp.server.middleware.rate_limiting import RateLimitingMiddleware
+    from fastmcp.server.middleware.timing import TimingMiddleware
+    from fastmcp.server.middleware.logging import LoggingMiddleware
 
-"""Инициализация OpenTelemetry для трейсинга.
+    from middleware.friendly_error_handling import FriendlyErrorHandlingMiddleware
 
-Если задан OTEL_ENDPOINT, настраивается OTLP экспорт через OpenTelemetry SDK.
-"""
-def init_tracing():
-    """Инициализация чистого OpenTelemetry для трейсинга."""
-    if not OPENTELEMETRY_AVAILABLE:
-        print("⚠️ OpenTelemetry недоступен, пропускаем инициализацию")
-        return
-        
-    try:
-        # Получаем настройки из переменных окружения
-        otel_endpoint = os.getenv("OTEL_ENDPOINT", "").strip()
-        otel_service_name = os.getenv("OTEL_SERVICE_NAME", "mcp-finance-server")
-        
-        # Настраиваем OpenTelemetry
-        tracer_provider = TracerProvider(
-            resource=Resource.create({
-                "service.name": otel_service_name,
-                "service.version": "1.0.0",
-            })
+    def _error_callback(error: Exception, context: object) -> None:
+        try:
+            from metrics import API_CALLS
+            API_CALLS.labels(service="mcp", endpoint="tool", status="error").inc()
+        except Exception:
+            pass
+
+    mcp.add_middleware(
+        FriendlyErrorHandlingMiddleware(
+            include_traceback=False,
+            transform_errors=True,
+            error_callback=_error_callback,
         )
-        
-        if otel_endpoint:
-            # Если есть OTLP endpoint, используем его
-            if otel_endpoint.startswith("http"):
-                otlp_exporter = OTLPHTTPSpanExporter(endpoint=otel_endpoint)
-            else:
-                from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-                otlp_exporter = OTLPSpanExporter(endpoint=otel_endpoint)
-            
-            span_processor = BatchSpanProcessor(otlp_exporter)
-            tracer_provider.add_span_processor(span_processor)
-            print(f"✅ OpenTelemetry настроен для OTLP экспорта: {otel_endpoint}")
-        else:
-            # Используем консольный экспортер для локальной разработки
-            from opentelemetry.sdk.trace.export import ConsoleSpanExporter
-            console_exporter = ConsoleSpanExporter()
-            span_processor = BatchSpanProcessor(console_exporter)
-            tracer_provider.add_span_processor(span_processor)
-            print("✅ OpenTelemetry настроен для консольного вывода")
-        
-        # Устанавливаем tracer provider
-        trace.set_tracer_provider(tracer_provider)
-        
-        print("✅ OpenTelemetry инициализирован")
-        
-    except Exception as e:
-        print(f"⚠️ Не удалось инициализировать OpenTelemetry: {e}")
-        print("ℹ️ Продолжаем работу без трейсинга")
+    )
+    mcp.add_middleware(
+        RateLimitingMiddleware(max_requests_per_second=50.0, burst_capacity=20)
+    )
+    mcp.add_middleware(TimingMiddleware())
+    mcp.add_middleware(
+        LoggingMiddleware(include_payloads=False, max_payload_length=500)
+    )
+except ImportError:
+    pass  # Middleware опциональны при старых версиях fastmcp
 
-# Инициализируем трейсинг при импорте модуля
+# Импортируем метрики
+try:
+    from metrics import API_CALLS, CALCULATION_ERRORS, TOOL_CALLS
+    print("✅ Метрики импортированы успешно")
+except Exception as e:
+    print(f"❌ Ошибка импорта метрик: {e}")
+
+    class DummyCounter:
+        def labels(self, **kwargs):
+            return self
+
+        def inc(self):
+            pass
+
+    API_CALLS = DummyCounter()
+    CALCULATION_ERRORS = DummyCounter()
+    TOOL_CALLS = DummyCounter()
+
+# Глобальные настройки
+try:
+    import fastmcp
+    fastmcp.settings.port = PORT
+    fastmcp.settings.host = "0.0.0.0"
+except Exception:
+    pass
+
+# Инициализация трейсинга
+from utils.tracing import init_tracing
 init_tracing()
 
-# Импортируем инструменты
-print("🔧 Загружаем инструменты...")
-try:
-    from tools.loan_schedule_annuity import loan_schedule_annuity
-    print("✅ loan_schedule_annuity загружен")
-except Exception as e:
-    print(f"❌ Ошибка импорта loan_schedule_annuity: {e}")
-    import traceback
-    traceback.print_exc()
+# Регистрация инструментов (декоратор @mcp.tool в каждом модуле)
+from tools.loan_schedule_annuity import loan_schedule_annuity
+from tools.loan_schedule_differential import loan_schedule_differential
+from tools.deposit_schedule_compound import deposit_schedule_compound
+from tools.compare_loan_schedules import compare_loan_schedules
+from tools.investment_calculator import investment_calculator_tool
 
-try:
-    from tools.loan_schedule_differential import loan_schedule_differential
-    print("✅ loan_schedule_differential загружен")
-except Exception as e:
-    print(f"❌ Ошибка импорта loan_schedule_differential: {e}")
-    import traceback
-    traceback.print_exc()
+# Custom routes для метрик и health
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-try:
-    from tools.deposit_schedule_compound import deposit_schedule_compound
-    print("✅ deposit_schedule_compound загружен")
-except Exception as e:
-    print(f"❌ Ошибка импорта deposit_schedule_compound: {e}")
-    import traceback
-    traceback.print_exc()
 
-try:
-    from tools.compare_loan_schedules import compare_loan_schedules
-    print("✅ compare_loan_schedules загружен")
-except Exception as e:
-    print(f"❌ Ошибка импорта compare_loan_schedules: {e}")
-    import traceback
-    traceback.print_exc()
+@mcp.custom_route("/metrics", methods=["GET"])
+async def metrics_endpoint(_request):
+    """Endpoint для Prometheus метрик."""
+    from starlette.responses import Response
+    data = generate_latest()
+    return Response(data, media_type=CONTENT_TYPE_LATEST)
 
-try:
-    from tools.investment_calculator import investment_calculator_tool
-    print("✅ investment_calculator загружен")
-except Exception as e:
-    print(f"❌ Ошибка импорта investment_calculator: {e}")
-    import traceback
-    traceback.print_exc()
 
-print("✅ Все инструменты загружены:")
-print("  - loan_schedule_annuity (аннуитетный кредит)")
-print("  - loan_schedule_differential (дифференцированный кредит)")
-print("  - deposit_schedule_compound (вклад с капитализацией)")
-print("  - compare_loan_schedules (сравнение кредитов)")
-print("  - investment_calculator (калькулятор инвестиций)")
+@mcp.custom_route("/health", methods=["GET"])
+async def health_endpoint(_request):
+    """Endpoint для health check."""
+    from starlette.responses import Response
+    return Response("OK", media_type="text/plain")
 
 
 def main():
     """Запуск MCP сервера с HTTP транспортом."""
     print("=" * 60)
-    print("🌐 ЗАПУСК MCP СЕРВЕРА")
+    print("🌐 ЗАПУСК MCP СЕРВЕРА — MCP FINANCE")
     print("=" * 60)
     print(f"🚀 MCP Server: http://0.0.0.0:{PORT}/mcp")
     print(f"📊 Метрики: http://0.0.0.0:{PORT}/metrics")
     print(f"🏥 Health check: http://0.0.0.0:{PORT}/health")
-    print("🔧 Используйте MCP Inspector для подключения к серверу")
     print("=" * 60)
     print("⏳ Запускаем сервер...")
 
-    # Запускаем MCP сервер с streamable-http транспортом
     try:
         mcp.run(transport="streamable-http", host="0.0.0.0", port=PORT)
     except KeyboardInterrupt:
         print("\n🛑 Получен сигнал остановки (Ctrl+C)")
-        print("🔄 Выполняем graceful shutdown...")
         print("✅ Сервер остановлен")
     except Exception as e:
         print(f"❌ Ошибка запуска сервера: {e}")
-        import traceback
-        traceback.print_exc()
+        raise
 
 
 if __name__ == "__main__":

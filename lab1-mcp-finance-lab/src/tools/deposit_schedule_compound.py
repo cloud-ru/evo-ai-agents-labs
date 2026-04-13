@@ -20,7 +20,16 @@ tracer = trace.get_tracer(__name__)
 
 Строит график: starting_balance, contribution, interest_earned, ending_balance,
 cumulative_contributions, cumulative_interest — для каждого месяца.
-"""
+
+Пример вызова: {"initial_amount": 100000, "annual_rate_percent": 8, "months": 12, "monthly_contribution": 5000, "contribution_at_beginning": false}
+""",
+    annotations={
+        "title": "График вклада с капитализацией",
+        "readOnlyHint": True,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+    tags={"deposit", "savings", "compound", "schedule"},
 )
 async def deposit_schedule_compound(
     initial_amount: float = Field(
