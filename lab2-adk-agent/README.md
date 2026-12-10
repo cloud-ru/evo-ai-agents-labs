@@ -22,13 +22,16 @@ AI Agents автоматически прокидывает готовые пе�
 | `AGENT_VERSION`                        | Версия (по умолчанию `v1.0.0`). Нужно для карточки агента a2a                                                                                                      |
 | `EVOLUTION_SERVICE_ACCOUNT_KEY_ID`     | `key_id` сервисного аккаунта для доступа к Evolution. Нужно для доступа к LLM в ML Inference                                                                       |
 | `EVOLUTION_SERVICE_ACCOUNT_KEY_SECRET` | `key_secret` сервисного аккаунта для доступа к Evolution. Нужно для доступа к LLM в ML Inference                                                                   |
-| `LLM_MODEL`                            | Название модели с перфиксом hosted_vllm (например `hosted_vllm/Qwen/Qwen3-Coder-480B-A35B-Instruct`), Нужно для доступа к LLM в Foundation Models или ML Inference |
+| `LLM_MODEL`                            | Название модели в Foundation Models или ML Inference (например `Qwen/Qwen3-Coder-480B-A35B-Instruct`, префикс `hosted_vllm/` подставляется автоматически)          |
 | `LLM_API_BASE`                         | `https://foundation-models.api.cloud.ru/v1` Нужно для доступа к LLM в Foundation Models                                                                            |
 | `LLM_API_KEY`                          | API-ключ для доступа к Foundation Models                                                                                                                           |
 | `AGENT_SYSTEM_PROMPT`                  | Системный промпт агента                                                                                                                                            |
 | `URL_AGENT`                            | URL вида `https://{{.AgentID}}-agent.ai-agent.inference.cloud.ru`                                                                                                  |
-| `PORT`                                 | Порт на котором будет работать агент                                                                                                                               |
-| `MCP_URL`                              | Список URL MCP-серверов разделенных запятой. Вида `http://example.com/sse` или `http://example1.com/sse,http://example2.com/sse`                                   |   
+| `PORT`                                 | Порт на котором будет работать агент (по умолчанию `8000`)                                                                                                         |
+| `MCP_SERVERS_JSON`                     | JSON-массив подключённых MCP-серверов (`[{name, id, url, auth_type?, allowed_tools?}]`), автоматически формируемый платформой                                      |
+| `MCP_<ID>_API_KEY`                     | API-ключ для MCP-сервера с `auth_type: "api_key"` (`<ID>` — нормализованный `id` в верхнем регистре)                                                               |
+| `MCP_<ID>_SERVICE_ACCOUNT_KEY_ID`      | `key_id` сервисного аккаунта для MCP-сервера с `auth_type: "token"`                                                                                                |
+| `MCP_<ID>_SERVICE_ACCOUNT_KEY_SECRET`  | `key_secret` сервисного аккаунта для MCP-сервера с `auth_type: "token"`                                                                                            |
 
 ---
 

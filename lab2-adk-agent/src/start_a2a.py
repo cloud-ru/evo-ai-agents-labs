@@ -1,4 +1,9 @@
+import logging
 import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
 
 from a2a.server.apps import A2AStarletteApplication
 from a2a.server.request_handlers import DefaultRequestHandler
@@ -7,29 +12,34 @@ from a2a.types import (
     AgentCapabilities,
     AgentCard,
 )
-from dotenv import load_dotenv
+from phoenix.otel import register
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
 
 from agent_task_manager import MyAgentExecutor
-from phoenix.otel import register
 
 
 # ==========================
 # НАСТРОЙКА ЛОГГЕРА
 # ==========================
-import logging
-
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
 logging.basicConfig(
     level=getattr(logging, LOG_LEVEL),
     format='%(asctime)s %(levelname)s %(name)s %(message)s',
 )
+logger = logging.getLogger(__name__)
 # ==========================
 
-load_dotenv()
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+async def health_live(_request: Request) -> JSONResponse:
+    return JSONResponse({"status": "ok"})
+
+
+async def health_ready(_request: Request) -> JSONResponse:
+    return JSONResponse({"status": "ready"})
+
 
 def main():
     try:
@@ -39,7 +49,6 @@ def main():
                 endpoint=os.getenv("PHOENIX_ENDPOINT"),
                 auto_instrument=True
             )
-
 
         capabilities = AgentCapabilities(streaming=True)
         my_agent_executor = MyAgentExecutor()
@@ -60,9 +69,18 @@ def main():
         server = A2AStarletteApplication(
             agent_card=agent_card, http_handler=request_handler
         )
+        health_routes = [
+            Route("/health", health_live, methods=["GET"]),
+            Route("/health/live", health_live, methods=["GET"]),
+            Route("/health/ready", health_ready, methods=["GET"]),
+        ]
         import uvicorn
 
-        uvicorn.run(server.build(), host='0.0.0.0', port=int(os.getenv("PORT", 10000)))
+        uvicorn.run(
+            server.build(routes=health_routes),
+            host='0.0.0.0',
+            port=int(os.getenv("PORT", 8000)),
+        )
     except Exception as e:
         logger.error(f'An error occurred during server startup: {e}')
         exit(1)
