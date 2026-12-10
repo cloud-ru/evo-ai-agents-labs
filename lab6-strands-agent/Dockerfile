@@ -1,18 +1,34 @@
-FROM python:3.12
+FROM python:3.12-slim-bookworm
 
 WORKDIR /app
 
-COPY pyproject.toml pyproject.toml
+ENV PYTHONUNBUFFERED=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_HTTP_TIMEOUT=300 \
+    UV_HTTP_RETRIES=5
 
-RUN pip install poetry \
-    && poetry config virtualenvs.in-project true \
-    && poetry install --no-interaction --no-ansi
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir --default-timeout=300 --retries=5 uv \
+    && useradd --create-home --shell /bin/bash --uid 10001 agent
 
-COPY src src
-COPY tools tools
+COPY pyproject.toml uv.lock README.md ./
 
-ENV PATH="/app/.venv/bin:$PATH"
+RUN uv sync --frozen --no-dev --no-install-project \
+    && uv cache clean
+
+COPY --chown=10001:10001 src ./src
+COPY --chown=10001:10001 tools ./tools
+
+USER 10001
+
+ENV HOME=/tmp \
+    PATH="/app/.venv/bin:$PATH" \
+    PYTHONPATH=/app/src \
+    PYTHONDONTWRITEBYTECODE=1
+
+EXPOSE 8000
 
 CMD ["python", "src/start_a2a.py"]
-
-

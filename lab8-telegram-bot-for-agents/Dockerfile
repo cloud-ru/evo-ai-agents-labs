@@ -1,30 +1,30 @@
-# syntax=docker/dockerfile:1.7
+FROM python:3.12-slim-bookworm
 
-FROM python:3.13-slim AS base
-ENV PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /app
 
-FROM base AS deps
-ARG POETRY_VERSION=1.8.4
-ENV POETRY_VIRTUALENVS_IN_PROJECT=true \
-    POETRY_NO_INTERACTION=1
+ENV PYTHONUNBUFFERED=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_HTTP_TIMEOUT=300 \
+    UV_HTTP_RETRIES=5
 
-RUN apt-get update -y && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir --default-timeout=300 --retries=5 uv \
+    && useradd --create-home --shell /bin/bash --uid 10001 bot
 
-RUN pip install --no-cache-dir "poetry==${POETRY_VERSION}"
+COPY pyproject.toml uv.lock ./
 
-COPY pyproject.toml poetry.lock* ./
+RUN uv sync --frozen --no-dev --no-install-project \
+    && uv cache clean
 
-RUN poetry install --only main --no-root --no-ansi
+COPY --chown=10001:10001 . /app
 
-FROM base AS runtime
-COPY --from=deps /app/.venv /app/.venv
-ENV PATH="/app/.venv/bin:$PATH"
+USER 10001
 
-COPY . /app
+ENV HOME=/tmp \
+    PATH="/app/.venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1
 
 CMD ["python", "main.py"]
