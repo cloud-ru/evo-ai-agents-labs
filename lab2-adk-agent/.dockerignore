@@ -13,3 +13,5 @@ htmlcov
 .env.*
 !.env.example
 docs
+test
+tests
