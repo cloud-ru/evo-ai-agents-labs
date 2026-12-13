@@ -1,131 +1,87 @@
 """Обертка LangChain агента для A2A протокола."""
-import asyncio
+
+from __future__ import annotations
+
 import logging
-from typing import Dict, Any, AsyncGenerator
-from langchain.agents import AgentExecutor
+from typing import Any, AsyncGenerator, Dict
+
+from agent import LangChainPlatformAgent
 
 logger = logging.getLogger(__name__)
 
 
 class LangChainA2AWrapper:
     """Обертка для преобразования LangChain агента в A2A-совместимый интерфейс."""
-    
-    def __init__(self, agent_executor: AgentExecutor):
-        self.agent_executor = agent_executor
-        self.sessions: Dict[str, list] = {}  # Хранение истории сессий
-    
-    def _get_session_history(self, session_id: str) -> list:
-        """Получает историю сессии."""
+
+    SUPPORTED_CONTENT_TYPES = ["text", "text/plain"]
+
+    def __init__(self, platform_agent: LangChainPlatformAgent):
+        self.platform_agent = platform_agent
+        self.sessions: Dict[str, list[tuple[str, str]]] = {}
+
+    def _get_session_history(self, session_id: str) -> list[tuple[str, str]]:
         if session_id not in self.sessions:
             self.sessions[session_id] = []
         return self.sessions[session_id]
-    
+
     async def invoke(self, query: str, session_id: str) -> Dict[str, Any]:
         """Выполняет запрос к агенту и возвращает результат."""
         try:
-            # Получаем историю сессии
             chat_history = self._get_session_history(session_id)
-            
-            # Выполняем агента в отдельном потоке, чтобы не блокировать event loop
-            loop = asyncio.get_event_loop()
-            result = await loop.run_in_executor(
-                None,
-                lambda: self.agent_executor.invoke({
-                    "input": query,
-                    "chat_history": chat_history
-                })
-            )
-            
-            # Обновляем историю
+            output, _ = await self.platform_agent.ainvoke(query, list(chat_history))
             chat_history.append(("human", query))
-            chat_history.append(("assistant", result.get("output", "")))
-            
+            chat_history.append(("assistant", output))
             return {
                 "is_task_complete": True,
                 "require_user_input": False,
-                "content": result.get("output", ""),
+                "content": output,
                 "is_error": False,
-                "is_event": False
+                "is_event": False,
             }
-        except Exception as e:
-            logger.error(f"Error in invoke: {e}", exc_info=True)
+        except Exception as exc:
+            logger.error("Error in invoke: %s", exc, exc_info=True)
             return {
                 "is_task_complete": True,
                 "require_user_input": False,
-                "content": f"Ошибка: {str(e)}",
+                "content": f"Ошибка: {exc}",
                 "is_error": True,
-                "is_event": False
+                "is_event": False,
             }
-    
-    async def stream(self, query: str, session_id: str) -> AsyncGenerator[Dict[str, Any], None]:
-        """Потоковое выполнение запроса к агенту."""
+
+    async def stream(
+        self, query: str, session_id: str
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """Выполняет запрос к агенту с отправкой промежуточных событий инструментов и финального ответа."""
         try:
-            # Получаем историю сессии
             chat_history = self._get_session_history(session_id)
-            
-            # Для streaming используем astream
-            loop = asyncio.get_event_loop()
-            
-            # Собираем части ответа
-            full_response = ""
-            
-            # LangChain AgentExecutor поддерживает astream
-            async for chunk in self.agent_executor.astream({
-                "input": query,
-                "chat_history": chat_history
-            }):
-                # Извлекаем текст из чанков
-                if "output" in chunk:
-                    output = chunk["output"]
-                    if output and output != full_response:
-                        new_part = output[len(full_response):]
-                        full_response = output
-                        
-                        yield {
-                            "is_task_complete": False,
-                            "require_user_input": False,
-                            "content": new_part,
-                            "is_error": False,
-                            "is_event": False
-                        }
-                
-                # Можем отправлять промежуточные события о вызове инструментов
-                if "intermediate_steps" in chunk:
-                    for step in chunk["intermediate_steps"]:
-                        if step:
-                            tool_name = step[0].tool if hasattr(step[0], 'tool') else "tool"
-                            yield {
-                                "is_task_complete": False,
-                                "require_user_input": False,
-                                "content": f"Использую инструмент: {tool_name}\n",
-                                "is_error": False,
-                                "is_event": True
-                            }
-            
-            # Обновляем историю
+            output, used_tools = await self.platform_agent.ainvoke(
+                query, list(chat_history)
+            )
+            for tool_name in used_tools:
+                yield {
+                    "is_task_complete": False,
+                    "require_user_input": False,
+                    "content": f"Использован инструмент: {tool_name}",
+                    "is_error": False,
+                    "is_event": True,
+                }
+
             chat_history.append(("human", query))
-            chat_history.append(("assistant", full_response))
-            
-            # Финальный чанк
+            chat_history.append(("assistant", output))
+
             yield {
                 "is_task_complete": True,
                 "require_user_input": False,
-                "content": "",
+                "content": output,
                 "is_error": False,
-                "is_event": False
+                "is_event": False,
             }
-            
-        except Exception as e:
-            logger.error(f"Error in stream: {e}", exc_info=True)
+        except Exception as exc:
+            logger.error("Error in stream: %s", exc, exc_info=True)
             yield {
                 "is_task_complete": True,
                 "require_user_input": False,
-                "content": f"Ошибка: {str(e)}",
+                "content": f"Ошибка: {exc}",
                 "is_error": True,
-                "is_event": False
+                "is_event": False,
             }
-    
-    # Для совместимости с A2A
-    SUPPORTED_CONTENT_TYPES = ["text", "text/plain"]
-
-
