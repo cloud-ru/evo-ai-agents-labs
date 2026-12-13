@@ -17,28 +17,16 @@ from config import get_config
 from src.services.request_manager import request_manager
 from config.config import config
 import telegramify_markdown
-from telegramify_markdown.customize import get_runtime_config
-from telegramify_markdown.type import ContentTypes
+from telegramify_markdown.config import get_runtime_config
+from telegramify_markdown.content import ContentTypes
 from src.utils.voice_processor import voice_processor
 
-get_runtime_config().markdown_symbol.head_level_1 = "📌"  # If you want, Customizing the head level 1 symbol
-get_runtime_config().markdown_symbol.head_level_2 = "✨"
-get_runtime_config().markdown_symbol.head_level_3 = "➡️"
-get_runtime_config().markdown_symbol.head_level_4 = "💡"
-get_runtime_config().markdown_symbol.link = "🔗"  # If you want, Customizing the link symbol
-from config import get_config
-from src.services.request_manager import request_manager
-from config.config import config
-import telegramify_markdown
-from telegramify_markdown.customize import get_runtime_config
-from telegramify_markdown.type import ContentTypes
-from src.utils.voice_processor import voice_processor
-
-get_runtime_config().markdown_symbol.head_level_1 = "📌"  # If you want, Customizing the head level 1 symbol
-get_runtime_config().markdown_symbol.head_level_2 = "✨"
-get_runtime_config().markdown_symbol.head_level_3 = "➡️"
-get_runtime_config().markdown_symbol.head_level_4 = "💡"
-get_runtime_config().markdown_symbol.link = "🔗"  # If you want, Customizing the link symbol
+_md_sym = get_runtime_config().markdown_symbol
+_md_sym.heading_level_1 = "📌"
+_md_sym.heading_level_2 = "✨"
+_md_sym.heading_level_3 = "➡️"
+_md_sym.heading_level_4 = "💡"
+_md_sym.link = "🔗"
 
 router = Router(name=__name__)
 
@@ -118,81 +106,33 @@ async def send_clean_message(
     if not disable_cleanup:
         await cleanup_previous_messages(chat_id, bot)
 
-        boxs = await telegramify_markdown.telegramify(
-            content=text,
-            interpreters_use=None,
-            latex_escape=True,
-            normalize_whitespace=True,
-            max_word_count=4090  # The maximum number of words in a single message.
-        )
+    boxs = await telegramify_markdown.telegramify(
+        content=text,
+        latex_escape=True,
+        max_message_length=4090,
+        render_mermaid=False,
+    )
 
-        for item in boxs:
-            if item.content_type == ContentTypes.TEXT:
-                sent_msg = await bot.send_message(
-                    chat_id=chat_id,
-                    text=item.content,
-                    reply_markup=reply_markup,
-                    parse_mode="MarkdownV2",
-                    reply_to_message_id=reply_to_message_id
-                )
-                
-                # Get message ID based on type
-                if isinstance(message, CallbackQuery) and message.message:
-                    user_msg_id = message.message.message_id
-                elif isinstance(message, Message):
-                    user_msg_id = message.message_id
-                else:
-                    return None
-                
-                                # Get message ID based on type
-                if isinstance(message, CallbackQuery) and message.message:
-                        user_msg_id = message.message.message_id
-                elif isinstance(message, Message):
-                        user_msg_id = message.message_id
-                else:
-                        return None
-                    
-                    # Save new message IDs
-                user_last_messages[chat_id] = (sent_msg.message_id, user_msg_id)
-                return sent_msg
+    for item in boxs:
+        if item.content_type == ContentTypes.TEXT:
+            sent_msg = await bot.send_message(
+                chat_id=chat_id,
+                text=item.text,
+                reply_markup=reply_markup,
+                parse_mode="MarkdownV2",
+                reply_to_message_id=reply_to_message_id,
+            )
 
-        boxs = await telegramify_markdown.telegramify(
-            content=text,
-            interpreters_use=None,
-            latex_escape=True,
-            normalize_whitespace=True,
-            max_word_count=4090  # The maximum number of words in a single message.
-        )
+            if isinstance(message, CallbackQuery) and message.message:
+                user_msg_id = message.message.message_id
+            elif isinstance(message, Message):
+                user_msg_id = message.message_id
+            else:
+                return None
 
-        for item in boxs:
-            if item.content_type == ContentTypes.TEXT:
-                sent_msg = await bot.send_message(
-                    chat_id=chat_id,
-                    text=item.content,
-                    reply_markup=reply_markup,
-                    parse_mode="MarkdownV2",
-                    reply_to_message_id=reply_to_message_id
-                )
-                
-                # Get message ID based on type
-                if isinstance(message, CallbackQuery) and message.message:
-                    user_msg_id = message.message.message_id
-                elif isinstance(message, Message):
-                    user_msg_id = message.message_id
-                else:
-                    return None
-                
-                                # Get message ID based on type
-                if isinstance(message, CallbackQuery) and message.message:
-                        user_msg_id = message.message.message_id
-                elif isinstance(message, Message):
-                        user_msg_id = message.message_id
-                else:
-                        return None
-                    
-                    # Save new message IDs
-                user_last_messages[chat_id] = (sent_msg.message_id, user_msg_id)
-                return sent_msg
+            user_last_messages[chat_id] = (sent_msg.message_id, user_msg_id)
+            return sent_msg
+    return None
 
 def create_retry_keyboard() -> InlineKeyboardMarkup:
     """Create keyboard with retry button"""
@@ -365,49 +305,27 @@ async def start_work(callback: CallbackQuery):
 @router.callback_query(F.data == "connect_to_chat")
 async def request_agent_url(callback: CallbackQuery):
     user_id = callback.from_user.id
-    config = get_config()
-    
+    cfg = get_config()
+
     try:
-        agent_uri = config.PUBLIC_URL
-        
+        agent_uri = cfg.PUBLIC_URL
+
         if not agent_uri:
             raise ValueError("PUBLIC_URL not configured")
-            
+
         session_store.connect_agent(user_id, agent_uri)
         user_states[user_id] = "connected"
-        
+
         await send_clean_message(
             callback,
             f"✅ Successfully connected to agent!\n• URI: {agent_uri}\n• Status: Healthy\n\nYou can now chat with the agent.",
-            kb.disconnect_menu
+            kb.disconnect_menu,
         )
     except Exception as e:
         await send_clean_message(
             callback,
             f"❌ Connection failed: {str(e)}",
-            kb.connect_cancel_menu
-        )
-    config = get_config()
-    
-    try:
-        agent_uri = config.PUBLIC_URL
-        
-        if not agent_uri:
-            raise ValueError("PUBLIC_URL not configured")
-            
-        session_store.connect_agent(user_id, agent_uri)
-        user_states[user_id] = "connected"
-        
-        await send_clean_message(
-            callback,
-            f"✅ Successfully connected to agent!\n• URI: {agent_uri}\n• Status: Healthy\n\nYou can now chat with the agent.",
-            kb.disconnect_menu
-        )
-    except Exception as e:
-        await send_clean_message(
-            callback,
-            f"❌ Connection failed: {str(e)}",
-            kb.connect_cancel_menu
+            kb.connect_cancel_menu,
         )
 
 @router.callback_query(F.data == "cancel_connect")
@@ -511,9 +429,6 @@ async def handle_voice_message(message: Message):
 @router.message()
 async def handle_agent_chat(message: Message):
     if not message.from_user or not message.text or not message.bot:
-        return
-    
-    if voice_processor.is_supported_message(message):
         return
     
     if voice_processor.is_supported_message(message):

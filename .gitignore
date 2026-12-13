@@ -3,5 +3,10 @@
 
 # Environment variables
 .env
-!.env.example__pycache__/
+.env.*
+!.env.example
+
+# Python & OS caches
+__pycache__/
 *.pyc
+.DS_Store

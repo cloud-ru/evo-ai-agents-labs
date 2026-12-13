@@ -7,7 +7,7 @@ from typing import Optional
 
 from mattermostdriver import Driver
 
-from config import config
+from config import config, parse_mattermost_driver_options
 from telemetry import setup_telemetry
 from a2a_client import A2AClientWrapper
 from commands import CommandHandler
@@ -46,12 +46,10 @@ class MattermostA2ABot:
 
         # Инициализация Mattermost Driver
         self.driver = Driver(
-            {
-                "url": config.MATTERMOST_URL,
-                "token": config.MATTERMOST_TOKEN,
-                "scheme": "https" if config.MATTERMOST_URL.startswith("https") else "http",
-                "port": 443 if config.MATTERMOST_URL.startswith("https") else 80,
-            }
+            parse_mattermost_driver_options(
+                config.MATTERMOST_URL,
+                config.MATTERMOST_TOKEN,
+            )
         )
 
         # Подключение к Mattermost

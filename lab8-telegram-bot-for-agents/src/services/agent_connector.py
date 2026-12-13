@@ -7,8 +7,6 @@ from contextlib import suppress
 from typing import Optional, Dict, Any, List
 from opentelemetry import trace
 from a2a.types import Part, TextPart, DataPart
-from a2a.agent_execution import RequestContext
-from a2a.utils.errors import ServerError
 
 logger = logging.getLogger(__name__)
 
