@@ -28,10 +28,11 @@ pip-wheel-metadata/
 htmlcov/
 .tox/
 
-# OS / editors
+# OS / editors / logs
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
 *.swp
 *~
+*.log

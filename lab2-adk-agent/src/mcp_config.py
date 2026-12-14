@@ -17,7 +17,6 @@ from urllib.parse import urlparse
 
 from google.adk.tools.mcp_tool import (
     McpToolset,
-    SseConnectionParams,
     StreamableHTTPConnectionParams,
 )
 
@@ -30,6 +29,17 @@ DEFAULT_TOKEN_LIFETIME_SECONDS = 300.0
 TOKEN_REFRESH_MARGIN_SECONDS = 60.0
 MAX_TOKEN_RESPONSE_BYTES = 64 * 1024
 SUPPORTED_AUTH_TYPES = frozenset({"api_key", "token"})
+AUTH_SCHEMES = {"bearer": "Bearer", "api-key": "Api-Key"}
+RESERVED_MCP_HEADERS = frozenset(
+    {
+        "accept",
+        "content-type",
+        "mcp-method",
+        "mcp-name",
+        "mcp-protocol-version",
+        "mcp-session-id",
+    }
+)
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -39,27 +49,36 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_NO_REDIRECT_OPENER = urllib.request.build_opener(
-    urllib.request.ProxyHandler({}),
-    _NoRedirectHandler(),
-)
+def _open_no_redirect(request: urllib.request.Request, *, timeout: float):
+    """Выполняет HTTP-запрос без следования редиректам (учитывая текущие env-настройки прокси)."""
+    return urllib.request.build_opener(_NoRedirectHandler()).open(
+        request, timeout=timeout
+    )
 
 
 def normalize_mcp_id(server_id: str) -> str:
     """Нормализует ID MCP-сервера для имени переменной MCP_{ID}_* (как в knative_builder)."""
     return "".join(
         ch if ("A" <= ch <= "Z" or "0" <= ch <= "9" or ch == "_") else "_"
-        for ch in server_id.upper()
+        for ch in server_id.strip().upper()
     )
 
 
-def _ensure_header_safe(value: str, label: str) -> str:
-    cleaned = value.strip()
-    if not cleaned:
+def ensure_header_safe(value: str, label: str) -> str:
+    """Проверяет, что строка непустая и не содержит управляющих символов заголовков."""
+    if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{label} must be a non-empty string")
+    cleaned = value.strip()
     if any(ch in cleaned for ch in ("\r", "\n", "\x00")):
         raise ValueError(f"{label} contains invalid control characters")
     return cleaned
+
+
+def normalize_auth_scheme(value: str) -> str:
+    """Валидирует схему авторизации (Bearer или Api-Key) без вывода секретов."""
+    if not isinstance(value, str) or value.strip().lower() not in AUTH_SCHEMES:
+        raise ValueError("Auth scheme must be Bearer or Api-Key")
+    return AUTH_SCHEMES[value.strip().lower()]
 
 
 def _is_loopback_host(hostname: Optional[str]) -> bool:
@@ -77,6 +96,14 @@ def resolve_iam_token_url(environ: Mapping[str, str]) -> str:
     """Определяет URL обмена ключа сервисного аккаунта на IAM-токен."""
     public_endpoint = (environ.get("IAM_PUBLIC_API_ENDPOINT") or "").strip().rstrip("/")
     if public_endpoint:
+        parsed_base = urlparse(public_endpoint)
+        if (
+            not parsed_base.hostname
+            or parsed_base.params
+            or parsed_base.query
+            or parsed_base.fragment
+        ):
+            raise ValueError("Invalid IAM_PUBLIC_API_ENDPOINT")
         base = public_endpoint.removesuffix("/api/v1")
         token_url = f"{base}/api/v1/auth/token"
     else:
@@ -105,8 +132,8 @@ class ServiceAccountTokenProvider:
         token_url: str = DEFAULT_IAM_TOKEN_URL,
         timeout: float = DEFAULT_MCP_TIMEOUT,
     ) -> None:
-        self._key_id = _ensure_header_safe(key_id, "service account key_id")
-        self._key_secret = _ensure_header_safe(key_secret, "service account key_secret")
+        self._key_id = ensure_header_safe(key_id, "service account key_id")
+        self._key_secret = ensure_header_safe(key_secret, "service account key_secret")
         self._token_url = token_url
         self._timeout = timeout
         self._lock = threading.Lock()
@@ -142,7 +169,7 @@ class ServiceAccountTokenProvider:
             method="POST",
         )
         try:
-            with _NO_REDIRECT_OPENER.open(request, timeout=self._timeout) as response:
+            with _open_no_redirect(request, timeout=self._timeout) as response:
                 raw = response.read(MAX_TOKEN_RESPONSE_BYTES + 1)
                 if len(raw) > MAX_TOKEN_RESPONSE_BYTES:
                     raise ConnectionError("IAM token response exceeded size limit")
@@ -165,7 +192,7 @@ class ServiceAccountTokenProvider:
         if not isinstance(access_token, str) or not access_token.strip():
             raise ConnectionError("IAM credential exchange returned no access_token")
 
-        safe_token = _ensure_header_safe(access_token, "IAM access_token")
+        safe_token = ensure_header_safe(access_token, "IAM access_token")
         expires_in = payload.get("expires_in")
         lifetime = DEFAULT_TOKEN_LIFETIME_SECONDS
         if isinstance(expires_in, (int, float)) and not isinstance(expires_in, bool):
@@ -182,7 +209,7 @@ class MCPServerDeclaration:
     normalized_id: str
     url: str
     auth_type: Optional[str]
-    allowed_tools: Optional[list[str]]
+    allowed_tools: list[str]
 
 
 class PlatformMcpToolset(McpToolset):
@@ -220,7 +247,7 @@ class PlatformMcpToolset(McpToolset):
 
 
 def parse_mcp_servers_json(raw_json: Optional[str]) -> list[MCPServerDeclaration]:
-    """Разбирает и валидирует переменную окружения MCP_SERVERS_JSON."""
+    """Разбирает и валидирует переменную окружения MCP_SERVERS_JSON (fail-closed по allowed_tools)."""
     if raw_json is None or not raw_json.strip():
         return []
 
@@ -281,21 +308,20 @@ def parse_mcp_servers_json(raw_json: Optional[str]) -> list[MCPServerDeclaration
                     f"expected one of {sorted(SUPPORTED_AUTH_TYPES)}"
                 )
 
-        allowed_tools: Optional[list[str]] = None
+        # Fail-closed по контракту платформы: отсутствующий allowed_tools эквивалентен []
+        cleaned_tools: list[str] = []
         if "allowed_tools" in item:
             raw_tools = item["allowed_tools"]
             if not isinstance(raw_tools, list):
                 raise ValueError(
                     f"MCP_SERVERS_JSON[{idx}].allowed_tools must be a JSON array of strings"
                 )
-            cleaned_tools: list[str] = []
             for t_idx, tool_name in enumerate(raw_tools):
                 if not isinstance(tool_name, str) or not tool_name.strip():
                     raise ValueError(
                         f"MCP_SERVERS_JSON[{idx}].allowed_tools[{t_idx}] must be a non-empty string"
                     )
                 cleaned_tools.append(tool_name.strip())
-            allowed_tools = cleaned_tools
 
         declarations.append(
             MCPServerDeclaration(
@@ -304,7 +330,7 @@ def parse_mcp_servers_json(raw_json: Optional[str]) -> list[MCPServerDeclaration
                 normalized_id=norm_id,
                 url=url,
                 auth_type=auth_type,
-                allowed_tools=allowed_tools,
+                allowed_tools=cleaned_tools,
             )
         )
 
@@ -313,6 +339,10 @@ def parse_mcp_servers_json(raw_json: Optional[str]) -> list[MCPServerDeclaration
 
 def _parse_common_mcp_headers(environ: Mapping[str, str]) -> dict[str, str]:
     headers: dict[str, str] = {}
+    entity_id = (environ.get("ENTITY_ID") or "").strip()
+    if entity_id:
+        headers["X-Internal-Entity-ID"] = ensure_header_safe(entity_id, "ENTITY_ID")
+
     raw_headers = (environ.get("MCP_HEADERS_JSON") or "").strip()
     if raw_headers:
         try:
@@ -324,13 +354,12 @@ def _parse_common_mcp_headers(environ: Mapping[str, str]) -> dict[str, str]:
         for key, value in parsed.items():
             if not isinstance(key, str) or not isinstance(value, str):
                 raise ValueError("MCP_HEADERS_JSON keys and values must be strings")
-            headers[_ensure_header_safe(key, "MCP header name")] = _ensure_header_safe(
-                value, f"MCP header {key}"
-            )
-
-    entity_id = (environ.get("ENTITY_ID") or "").strip()
-    if entity_id:
-        headers["X-Internal-Entity-ID"] = _ensure_header_safe(entity_id, "ENTITY_ID")
+            safe_key = ensure_header_safe(key, "MCP header name")
+            if safe_key.lower() in RESERVED_MCP_HEADERS:
+                raise ValueError(
+                    f"MCP_HEADERS_JSON cannot override reserved transport header {safe_key!r}"
+                )
+            headers[safe_key] = ensure_header_safe(value, f"MCP header {safe_key}")
 
     return headers
 
@@ -364,7 +393,7 @@ def _build_auth_header_fn(
         raw_key = (environ.get(var_name) or "").strip()
         if not raw_key:
             raise ValueError(f"{var_name} is required for MCP server {declaration.name!r}")
-        safe_key = _ensure_header_safe(raw_key, var_name)
+        safe_key = ensure_header_safe(raw_key, var_name)
         return lambda: f"Api-Key {safe_key}"
 
     if declaration.auth_type == "token":
@@ -409,12 +438,12 @@ def build_mcp_toolsets(
 
     toolsets: list[McpToolset] = []
     for decl in declarations:
+        # Валидируем credentials сразу на старте даже при пустом allowed_tools (как в core-agent).
         auth_fn = _build_auth_header_fn(decl, env, timeout=timeout)
 
-        # Если allowed_tools явно передан пустым списком [], ни один тул этого сервера не разрешён.
-        if decl.allowed_tools is not None and len(decl.allowed_tools) == 0:
+        if not decl.allowed_tools:
             logger.info(
-                "MCP server %r (%s) has empty allowed_tools; exposing no tools",
+                "MCP server %r (%s) has no allowed_tools; exposing no tools",
                 decl.name,
                 decl.url,
             )
@@ -442,24 +471,12 @@ def build_mcp_toolsets(
             else None
         )
 
-        path = urlparse(decl.url).path.rstrip("/")
-        conn_headers = base_headers or None
-        if path.endswith("/sse"):
-            connection_params: SseConnectionParams | StreamableHTTPConnectionParams = (
-                SseConnectionParams(
-                    url=decl.url,
-                    headers=conn_headers,
-                    timeout=timeout,
-                    sse_read_timeout=sse_read_timeout,
-                )
-            )
-        else:
-            connection_params = StreamableHTTPConnectionParams(
-                url=decl.url,
-                headers=conn_headers,
-                timeout=timeout,
-                sse_read_timeout=sse_read_timeout,
-            )
+        connection_params = StreamableHTTPConnectionParams(
+            url=decl.url,
+            headers=base_headers or None,
+            timeout=timeout,
+            sse_read_timeout=sse_read_timeout,
+        )
 
         toolsets.append(
             PlatformMcpToolset(
@@ -469,10 +486,11 @@ def build_mcp_toolsets(
             )
         )
         logger.info(
-            "Configured MCP toolset %r (%s, auth_type=%s)",
+            "Configured MCP toolset %r (%s, auth_type=%s, allowed_tools=%d)",
             decl.name,
             decl.url,
             decl.auth_type or "none",
+            len(decl.allowed_tools),
         )
 
     return toolsets

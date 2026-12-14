@@ -35,13 +35,14 @@ MCP-сервер обычно состоит из:
 Пример создания сервера:
 
 ```python
+import os
 from mcp_instance import mcp
 
 if __name__ == "__main__":
     mcp.run(
-        transport="streamable-http",  # транспорт (streamable-http или sse)
-        host="0.0.0.0",               # адрес
-        port=os.getenv("PORT", 8000)  # порт по умолчанию 8000
+        transport="streamable-http",       # транспорт (streamable-http или sse)
+        host="0.0.0.0",                    # адрес
+        port=int(os.getenv("PORT", 8000))  # порт по умолчанию 8000
     )
 ```
 
@@ -319,15 +320,19 @@ docker push cloudru-labs.cr.cloud.ru/mcp-finance-repo:v1.0.0
 ```
 lab1-mcp-finance-lab/
 ├── src/
-│   ├── mcp_instance.py      # Единый экземпляр FastMCP
+│   ├── middleware/           # Обработка и форматирование ошибок
+│   ├── tools/                # Определения MCP-инструментов (@mcp.tool)
+│   ├── utils/                # Вспомогательные функции и OpenTelemetry трейсинг
+│   ├── calculations.py       # Реализация алгоритмов расчетов
+│   ├── config.py             # Конфигурационные параметры
+│   ├── mcp_instance.py       # Единый экземпляр FastMCP
 │   ├── metrics.py            # Prometheus метрики
 │   ├── server.py             # Основной файл сервера
-│   ├── calculations.py       # Реализация алгоритмов расчетов
-│   ├── validators.py         # Валидация входных данных
-│   ├── utils.py              # Вспомогательные функции
-│   └── config.py             # Конфигурационные параметры
+│   └── validators.py         # Валидация входных данных
+├── test/                     # Unit-тесты расчетов и валидаторов
 ├── Dockerfile                # Определение Docker-образа
 ├── pyproject.toml            # Зависимости проекта
+├── uv.lock                   # Зафиксированные версии зависимостей
 ├── .env.example              # Примеры переменных окружения
 └── README.md                 # Этот файл
 ```
