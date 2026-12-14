@@ -9,6 +9,9 @@
 *.egg-info
 .coverage
 htmlcov
+*.log
+.DS_Store
+test
 .env
 .env.*
 !.env.example
