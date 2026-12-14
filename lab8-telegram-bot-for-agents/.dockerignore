@@ -1,6 +1,7 @@
 .venv
 .git
 .github
+.vscode
 **/__pycache__
 **/*.pyc
 .pytest_cache
@@ -9,6 +10,10 @@
 *.egg-info
 .coverage
 htmlcov
+dist
+*.log
+.DS_Store
+test
 .env
 .env.*
 !.env.example

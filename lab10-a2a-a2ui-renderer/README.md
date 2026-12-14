@@ -18,8 +18,10 @@ A2UI использует модель adjacency list -- плоский спис
 
 ### Локальная разработка
 
+> Требуется **Node.js 18** (например, `nvm use 18`). Для установки зависимостей используйте флаг `--legacy-peer-deps`.
+
 ```bash
-npm install
+npm install --legacy-peer-deps
 npm start
 ```
 

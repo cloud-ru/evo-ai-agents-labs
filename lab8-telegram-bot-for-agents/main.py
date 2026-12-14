@@ -13,6 +13,8 @@ async def cleanup_task():
         request_manager.cleanup_old_requests()
 
 async def main():
+    if not config.TELEGRAM_BOT_TOKEN.strip():
+        raise ValueError("TELEGRAM_BOT_TOKEN is required")
     bot = Bot(
         token=config.TELEGRAM_BOT_TOKEN,
         default=DefaultBotProperties(parse_mode="Markdown"),

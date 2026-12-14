@@ -1,0 +1,17 @@
+.venv
+.git
+.github
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+.coverage
+htmlcov
+*.log
+.DS_Store
+test
+.env
+.env.*
+!.env.example

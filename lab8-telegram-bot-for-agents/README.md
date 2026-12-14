@@ -1,358 +1,76 @@
-# Telegram Bot для A2A агента
+# Лабораторная работа 8: Telegram Bot для A2A агента
 
-Небольшой и удобный бот на базе `aiogram 3` для взаимодействия с агентами по URL. Поддерживает быстрое подключение к агентной системе, переподключение и механизм повторных попыток при ошибках.
+Telegram-бот на базе **aiogram 3** для взаимодействия с агентами платформы **Cloud.ru AI Agents** по протоколу **A2A** (поддержка текстовых и голосовых сообщений с транскрибацией через `ffmpeg`, меню подключения, повторных попыток и трейсинга OpenTelemetry).
 
----
+## Требования
 
-## Важные моменты
+- **Python 3.12+**
+- **[uv](https://github.com/astral-sh/uv)** — менеджер зависимостей
+- Системный пакет **ffmpeg** (уже включён в `Dockerfile`, нужен для обработки голосовых сообщений)
+- Токен Telegram-бота от `@BotFather`
+- URL развёрнутого A2A-агента
 
-### 1. Назначение бота
-Бот позволяет интегрировать A2A агента в Telegram, обеспечивая:
-- Старт и меню: удобное меню с разделами «Начать работу», «Помощь», «Подключиться по URL»
-- Подключение к агенту по URL: вводите URL — и бот подключится к вашему агенту
-- Общение с агентом: пересылайте текстовые запросы и получайте ответы
-- Обработку голосовых сообщений: поддержка транскрипции голосовых сообщений
-- Повтор запроса (Retry): в случае ошибки можно быстро повторить запрос
-- История ошибок: краткая сводка последних ошибок для отладки
+## Быстрый старт
 
-### 2. Требования
-- Python 3.13 или выше
-- [Poetry](https://python-poetry.org/) - менеджер зависимостей
-- Доступ к Telegram Bot API (токен от BotFather)
-- Доступ к A2A агенту
-- OpenTelemetry для телеметрии (опционально)
-
----
-
-## Пошаговый гайд
-
-### Шаг 1. Подготовка окружения
-
-#### 1.1 Установка Poetry
+### 1. Локальный запуск через `uv`
 
 ```bash
-# На Linux/Mac:
-curl -sSL https://install.python-poetry.org | python3 -
-
-# На Windows:
-(Invoke-WebRequest -Uri https://install.python-poetry.org -UseBasicParsing).Content | python -
-
-# Или через pip:
-pip install poetry
-```
-
-#### 1.2 Клонирование и подготовка проекта
-
-```bash
-# Перейдите в директорию проекта
-cd telegram-bot-for-a2a
-```
-
-#### 1.3 Установка зависимостей
-
-```bash
-# Установка зависимостей
-poetry install --only main
-
-# Или с dev зависимостями
-poetry install
-```
-
----
-
-### Шаг 2. Настройка переменных окружения
-
-#### 2.1 Создание .env файла
-
-Создайте файл `.env` на основе примера:
-
-```bash
+cd lab8-telegram-bot-for-agents
 cp .env.example .env
+# Заполните TELEGRAM_BOT_TOKEN и PUBLIC_URL в .env
+uv sync
+uv run python main.py
 ```
 
-#### 2.2 Получение токена Telegram бота
-
-1. Откройте Telegram и найдите [@BotFather](https://t.me/botfather)
-2. Отправьте команду `/newbot`
-3. Следуйте инструкциям для создания бота
-4. Скопируйте полученный токен
-5. Вставьте токен в переменную `TELEGRAM_BOT_TOKEN` в `.env` файле
-
-#### 2.3 Настройка A2A агента
-
-1. Убедитесь, что у вас есть доступ к A2A агенту
-2. Получите URL агента (например, `https://7d0939e3-38e1-4f8d-a0a2-773629701cde-agent.ai-agent.inference.cloud.ru`)
-3. Заполните `PUBLIC_URL` в `.env` файле
-
-#### 2.4 Пример .env файла
+### 2. Запуск в Docker / Docker Compose
 
 ```bash
-# Telegram Bot Configuration
-TELEGRAM_BOT_TOKEN=your-telegram-bot-token
-TELEGRAM_BOT_USERNAME=your_bot_username
+cd lab8-telegram-bot-for-agents
+cp .env.example .env
+# Сборка и запуск через Docker
+docker buildx build --platform linux/amd64 -t telegram-bot-for-agents:latest .
+docker run --rm --env-file .env telegram-bot-for-agents:latest
 
-# A2A Agent Configuration
-PUBLIC_URL=https://your-agent-id-agent.ai-agent.inference.cloud.ru
-
-# Optional: Message handling
-HANDLE_MESSAGE_EDITS=true
-HANDLE_MESSAGE_DELETES=false
-EDIT_RESPONSE_TIMEOUT=30
+# Или через Docker Compose
+docker compose up --build -d
 ```
 
----
-
-### Шаг 3. Запуск бота
-
-#### 3.1 Локальный запуск (без Docker)
-
-```bash
-# Запуск бота через Poetry
-poetry run python main.py
-
-# Или активируйте виртуальное окружение
-poetry shell
-python main.py
-```
-
-#### 3.2 Запуск в Docker
-
-В проекте есть готовый `Dockerfile` (многоэтапная сборка с Poetry).
-
-**Сборка образа:**
-
-```bash
-docker build -t tg-bot:latest .
-```
-
-**Запуск контейнера с переменными среды:**
-
-```bash
-docker run --rm \
-  -e TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN \
-  -e TELEGRAM_BOT_USERNAME=$TELEGRAM_BOT_USERNAME \
-  -e PUBLIC_URL=$PUBLIC_URL \
-  tg-bot:latest
-
-# или с .env файлом
-docker run --rm --env-file .env tg-bot:latest
-```
-
-#### 3.3 Запуск через docker-compose
-
-Создайте `docker-compose.yaml`:
-
-```yaml
-version: '3.8'
-
-services:
-  telegram-bot:
-    build: .
-    container_name: telegram-a2a-bot
-    restart: unless-stopped
-    env_file:
-      - .env
-    volumes:
-      - ./logs:/app/logs
-```
-
-Запуск:
-
-```bash
-docker-compose up -d
-docker-compose logs -f
-```
-
----
-
-### Шаг 4. Проверка работы
-
-1. **Проверьте логи** - бот должен вывести сообщения об успешном запуске:
-   ```
-   Bot started
-   Bot started with request manager
-   ```
-
-2. **Проверьте бота в Telegram**:
-   - Найдите вашего бота в Telegram
-   - Отправьте команду `/start`
-   - Бот должен ответить приветственным сообщением с меню
-
-3. **Проверьте подключение к агенту**:
-   - Нажмите "🚀 Начать работу" → "🔌 Подключиться к чату"
-   - Бот должен подключиться к агенту и показать статус
-
-4. **Проверьте общение с агентом**:
-   - Отправьте текстовое сообщение боту
-   - Бот должен переслать его агенту и вернуть ответ
-
----
-
-### Шаг 5. Использование
-
-#### Команды бота
-
-- `/start` - показать главное меню
-- Остальные функции доступны через кнопки меню
-
-#### Основные функции
-
-1. **Подключение к агенту**:
-   - Нажмите "🚀 Начать работу" → "🔌 Подключиться к чату"
-   - Бот автоматически подключится к агенту по URL из конфигурации
-
-2. **Общение с агентом**:
-   - После подключения отправьте текстовое сообщение
-   - Бот перешлет его агенту и вернет ответ
-
-3. **Голосовые сообщения**:
-   - Отправьте голосовое сообщение боту
-   - Бот транскрибирует его и отправит агенту
-
-4. **Повтор запроса**:
-   - Если произошла ошибка, появится кнопка "🔄 Retry"
-   - Нажмите её для повторной попытки
-
----
-
-## Конфигурация
-
-Все настройки выполняются через переменные окружения:
+## Переменные окружения
 
 | Переменная | Описание | Обязательно |
-|-----------|----------|-------------|
-| `TELEGRAM_BOT_TOKEN` | Токен бота от BotFather | Да |
-| `TELEGRAM_BOT_USERNAME` | Юзернейм бота (без `@`) | Да |
-| `PUBLIC_URL` | URL A2A агента | Да |
-| `HANDLE_MESSAGE_EDITS` | Обрабатывать измененные сообщения (по умолчанию: true) | Нет |
-| `HANDLE_MESSAGE_DELETES` | Игнорировать удаленные сообщения (по умолчанию: false) | Нет |
-| `EDIT_RESPONSE_TIMEOUT` | Таймаут для отмены старого запроса в секундах (по умолчанию: 30) | Нет |
-
-Опционально можно настраивать переменные для OpenTelemetry (например, `OTEL_EXPORTER_OTLP_ENDPOINT` и др.), если требуется экспорт трейсов. В коде уже используются трейсы (`opentelemetry`), но экспорт по умолчанию не настраивается.
-
----
-
-## Телеметрия
-
-Бот использует OpenTelemetry для трейсинга:
-- Traces для всех запросов к агенту
-- Spans с метаданными (user_id, message_id, response_time)
-- Метрики производительности
-
-Для экспорта трейсов настройте переменные окружения OpenTelemetry:
-- `OTEL_EXPORTER_OTLP_ENDPOINT` - endpoint для экспорта
-- `OTEL_SERVICE_NAME` - имя сервиса (по умолчанию: telegram-bot)
-
----
-
-## Устранение неполадок
-
-### Бот не запускается
-
-1. Проверьте, что заданы `TELEGRAM_BOT_TOKEN` и `TELEGRAM_BOT_USERNAME`
-2. Убедитесь, что токен корректен
-3. Проверьте логи на наличие ошибок
-
-### Нет ответа от агента
-
-1. Убедитесь, что введён корректный URL агента в `PUBLIC_URL`
-2. Проверьте, что агент доступен по сети
-3. Проверьте логи на ошибки подключения
-
-### Ошибки с зависимостями
-
-1. Выполните `poetry lock --no-update && poetry install`
-2. Или пересоберите Docker-образ
-3. Убедитесь, что используется правильная версия Python (3.13+)
-
-### Проблемы с SSL/сертификатами
-
-1. В Docker-образ добавлены `ca-certificates`
-2. Если агент с самоподписанным сертификатом — проверьте доверие сертификату
-3. Для отладки можно использовать HTTP вместо HTTPS
-
-### Проблемы с голосовыми сообщениями
-
-1. Убедитесь, что установлены зависимости для обработки аудио
-2. Проверьте доступность сервисов транскрипции (Whisper, Google Speech)
-3. Проверьте логи на ошибки обработки голосовых сообщений
-
----
+|------------|----------|-------------|
+| `TELEGRAM_BOT_TOKEN` | Токен бота от `@BotFather` | Да |
+| `PUBLIC_URL` | URL A2A-агента для подключения из меню бота | Нет (нужен при подключении к агенту) |
+| `TELEGRAM_BOT_USERNAME` | Имя бота без `@` | Нет |
+| `HANDLE_MESSAGE_EDITS` | Переотправлять запрос при редактировании сообщения (`true` по умолчанию) | Нет |
+| `HANDLE_MESSAGE_DELETES` | Обрабатывать удаление сообщений (`false` по умолчанию) | Нет |
+| `EDIT_RESPONSE_TIMEOUT` | Таймаут отмены предыдущего запроса в секундах (`30` по умолчанию) | Нет |
 
 ## Структура проекта
 
-```
-telegram-bot-for-a2a/
+```text
+lab8-telegram-bot-for-agents/
 ├── main.py                 # Точка входа бота
-├── Dockerfile              # Docker образ
-├── docker-compose.yaml     # Docker Compose конфигурация
-├── pyproject.toml          # Конфигурация проекта и зависимости (Poetry)
-├── poetry.lock             # Lock файл зависимостей (Poetry)
-├── .env.example            # Пример конфигурации
-├── README.md              # Документация
-└── src/
-   ├── config/
-   │  ├── __init__.py
-   │  └── config.py         # Конфигурация через pydantic-settings
-   ├── handlers/
-   │  ├── __init__.py
-   │  └── common.py         # Обработчики команд и сообщений
-   ├── keyboards/
-   │  └── __init__.py       # Клавиатуры для меню
-   ├── models/
-   │  └── __init__.py
-   ├── services/
-   │  ├── __init__.py
-   │  ├── agent_connector.py # Интеграция с A2A агентом
-   │  └── request_manager.py # Управление запросами
-   └── utils/
-      ├── __init__.py
-      ├── commands.py        # Команды бота
-      ├── session.py         # Управление сессиями
-      └── voice_processor.py # Обработка голосовых сообщений
+├── config/
+│   ├── __init__.py
+│   └── config.py           # Конфигурация через pydantic-settings
+├── src/
+│   ├── handlers/
+│   │   └── common.py       # Обработчики команд, меню, текста и голоса
+│   ├── keyboards/          # Inline-клавиатуры меню
+│   ├── services/
+│   │   ├── agent_connector.py # JSON-RPC клиент A2A с ретраями и трейсингом
+│   │   └── request_manager.py # Отмена и очистка активных задач
+│   └── utils/
+│       ├── commands.py
+│       ├── session.py
+│       └── voice_processor.py # Конвертация аудио и транскрибация речи
+├── test/
+│   └── test_bot_imports.py
+├── .env.example
+├── Dockerfile
+├── docker-compose.yaml
+├── pyproject.toml
+├── uv.lock
+└── README.md
 ```
-
----
-
-## Разработка
-
-### Настройка окружения для разработки
-
-```bash
-# Установка с dev-зависимостями
-poetry install
-
-# Форматирование кода
-poetry run black src
-
-# Тесты (если будут добавлены)
-poetry run pytest -q
-
-# Запуск бота из Poetry
-poetry run python main.py
-```
-
-### Технологии
-
-- **Python 3.13**
-- **aiogram 3** (Telegram Bot API)
-- **Poetry** (управление зависимостями)
-- **pydantic-settings** (конфигурация через `.env`)
-- **httpx** (HTTP-клиент)
-- **a2a** (интеграция с агентами)
-- **opentelemetry** (встроенные трейсы в коде; экспорт при наличии конфигурации)
-
-Полезные ссылки:
-- [Документация aiogram](https://docs.aiogram.dev)
-- [Poetry (dependency management)](https://python-poetry.org/docs/)
-- [OpenTelemetry Python](https://opentelemetry.io/docs/languages/python/)
-
----
-
-## Резюме
-
-* Бот интегрирует A2A агента в Telegram
-* Поддерживает текстовые и голосовые сообщения
-* Механизм повторных попыток при ошибках
-* Полная телеметрия через OpenTelemetry
-* Основной процесс: **настроить → запустить → использовать**

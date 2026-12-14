@@ -41,7 +41,8 @@ class A2AClientWrapper:
                 # Настройка httpx клиента с таймаутами
                 timeout_config = httpx.Timeout(5 * 60.0)  # 5 минут
                 self.httpx_client = httpx.AsyncClient(timeout=timeout_config)
-                self.httpx_client.headers["Authorization"] = f"Bearer {config.A2A_TOKEN}"
+                if config.A2A_TOKEN:
+                    self.httpx_client.headers["Authorization"] = f"Bearer {config.A2A_TOKEN}"
 
                 # Инициализация resolver и получение agent card
                 self.resolver = A2ACardResolver(

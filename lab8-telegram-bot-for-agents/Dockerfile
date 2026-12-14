@@ -10,6 +10,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
+    ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir --default-timeout=300 --retries=5 uv \
     && useradd --create-home --shell /bin/bash --uid 10001 bot
